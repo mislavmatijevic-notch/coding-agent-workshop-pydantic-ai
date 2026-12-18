@@ -10,11 +10,16 @@ from pydantic_ai import (
     FunctionToolCallEvent,
     ModelMessage,
     RunContext,
+    RunUsage,
     ToolCallPart,
     ToolDenied,
+    UsageLimits,
 )
 
 from .workspace import Workspace
+
+# Brakes per user message: at most 50 model calls and 1M tokens
+LIMITS = UsageLimits(request_limit=50, total_tokens_limit=1_000_000)
 
 CodingAgent = Agent[Workspace, str | DeferredToolRequests]
 
@@ -50,6 +55,7 @@ async def run_with_approvals(
     *,
     deps: Workspace,
     history: Sequence[ModelMessage] | None = None,
+    usage: RunUsage | None = None,
 ) -> AgentRunResult[str]:
     """Run the agent until it has a final text answer, asking the user whenever a tool needs approval.
 
@@ -57,7 +63,14 @@ async def run_with_approvals(
     DeferredToolRequests. We ask the user, then continue the same run with their answers.
     """
     printer = show_tool_calls()
-    result = await agent.run(prompt, deps=deps, message_history=history, event_stream_handler=printer)
+    result = await agent.run(
+        prompt,
+        deps=deps,
+        message_history=history,
+        usage=usage,
+        usage_limits=LIMITS,
+        event_stream_handler=printer,
+    )
     while isinstance(result.output, DeferredToolRequests):
         decisions = DeferredToolResults()
         for call in result.output.approvals:
@@ -71,6 +84,8 @@ async def run_with_approvals(
             deps=deps,
             message_history=result.all_messages(),
             deferred_tool_results=decisions,
+            usage=usage,
+            usage_limits=LIMITS,
             event_stream_handler=printer,
         )
     return result  # type: ignore[return-value]  # output is now a str
