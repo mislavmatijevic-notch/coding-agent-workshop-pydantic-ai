@@ -18,7 +18,9 @@ from pydantic_ai import (
     UsageLimits,
 )
 from pydantic_ai.capabilities import HandleDeferredToolCalls, LocalWorkspace
+from pydantic_ai_harness import Memory
 from pydantic_ai_harness.coder import Coder
+from pydantic_ai_harness.memory import FileMemoryStore
 from pydantic_ai_harness.permissions import PermissionDecision, PermissionRequest, Permissions, approval_ask
 
 MODEL = os.environ.get("MODEL", "anthropic:claude-haiku-5-5")
@@ -48,6 +50,8 @@ agent = Agent(
         Permissions("auto", ask_commands=["."]),
         # Ask the person inside the run, instead of stopping the run with DeferredToolRequests
         HandleDeferredToolCalls(approval_ask(approve)),
+        # A notebook in .agent-memory/ that survives restarts; the agent decides what to write
+        Memory(FileMemoryStore(".agent-memory")),
     ],
 )
 
