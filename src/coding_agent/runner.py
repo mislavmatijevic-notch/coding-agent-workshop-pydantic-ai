@@ -41,7 +41,12 @@ def show_tool_calls(name: str):
 def ask_user(name: str, call: ToolCallPart) -> bool:
     """Ask the user to approve a tool call. Only y/yes counts as yes."""
     args = call.args_as_dict()
-    question = f"Run command: {args['command']}" if call.tool_name == "run_command" else f"{call.tool_name} {args}"
+    if call.tool_name == "run_command":
+        question = f"Run command: {args['command']}"
+    elif call.tool_name == "start_process":
+        question = f"Start in the background: {args['command']}"
+    else:
+        question = f"{call.tool_name} {args}"
     try:
         answer = input(f"\033[35m[{name}]\033[0m \033[36m{question}\033[0m [y/N] ")
     except EOFError:

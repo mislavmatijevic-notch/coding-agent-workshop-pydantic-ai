@@ -4,6 +4,8 @@ from pathlib import Path
 
 from pydantic_ai import ModelRetry
 
+from .processes import ProcessManager
+
 
 def _hash(content: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
@@ -15,11 +17,14 @@ class Workspace:
 
     1. Paths must stay inside the folder where the agent was started.
     2. A file must be read before it is edited, and must not have changed since.
+
+    It also holds the background processes this agent started.
     """
 
     root: Path
     # Absolute path -> hash of the content Claude last saw
     read_files: dict[Path, str] = field(default_factory=dict)
+    processes: ProcessManager = field(default_factory=ProcessManager)
 
     def __post_init__(self) -> None:
         self.root = self.root.resolve()

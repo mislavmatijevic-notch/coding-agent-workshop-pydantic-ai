@@ -4,6 +4,7 @@ import signal
 
 from pydantic_ai import ModelRetry, RunContext, Tool
 
+from .processes import BackgroundProcess
 from .workspace import Workspace
 
 SKIP = {".git", ".venv", "__pycache__", ".pytest_cache"}
@@ -135,8 +136,54 @@ async def run_command(ctx: RunContext[Workspace], command: str) -> str:
     return f"{status}\n\nOutput:\n{truncate(output) if output else '(no output)'}"
 
 
+def describe_process(proc: BackgroundProcess) -> str:
+    """What Claude sees about a background process: whether it's running, and its output."""
+    output = proc.output.strip()
+    return (
+        f"Process {proc.id}: `{proc.command}`\nStatus: {proc.status}\n\n"
+        f"Output so far:\n{truncate(output) if output else '(no output yet)'}"
+    )
+
+
+async def start_process(ctx: RunContext[Workspace], command: str) -> str:
+    """Start a long-running command in the background, e.g. a server (`uv run uvicorn app:app`, `uv run python server.py`).
+
+    Waits about 2 seconds, then returns the process id, whether it's still running and what it printed so far:
+    check it to see if the command started or crashed. Use read_process_output to see more later, and always
+    stop it with stop_process when you're done. For commands that finish on their own (tests, builds, curl),
+    use run_command instead. The user is asked to approve every process.
+
+    Args:
+        command: The shell command to start, e.g. `uv run python server.py`.
+    """
+    proc = await ctx.deps.processes.start(command, ctx.deps.root)
+    return describe_process(proc)
+
+
+async def read_process_output(ctx: RunContext[Workspace], process_id: str) -> str:
+    """Show what a background process has printed so far, and whether it's still running.
+
+    Args:
+        process_id: The id start_process returned, e.g. `p1`.
+    """
+    return describe_process(ctx.deps.processes.get(process_id))
+
+
+async def stop_process(ctx: RunContext[Workspace], process_id: str) -> str:
+    """Stop a background process, and everything it started (e.g. the Python process behind uv run uvicorn).
+
+    Args:
+        process_id: The id start_process returned, e.g. `p1`.
+    """
+    proc = await ctx.deps.processes.stop(process_id)
+    return f"Stopped.\n\n{describe_process(proc)}"
+
+
 # Ready-made Tool objects, so each agent can pick the ones it needs
 read_file_tool = Tool(read_file)
 list_files_tool = Tool(list_files)
 edit_file_tool = Tool(edit_file)
 run_command_tool = Tool(run_command, requires_approval=True)  # the run stops and asks the user first
+start_process_tool = Tool(start_process, requires_approval=True)
+read_process_output_tool = Tool(read_process_output)
+stop_process_tool = Tool(stop_process)
