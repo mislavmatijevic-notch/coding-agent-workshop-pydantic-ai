@@ -1,32 +1,14 @@
-"""Part 1: a coding agent built with Pydantic AI (the coding-agent script)."""
-
 import asyncio
 import os
 from pathlib import Path
 
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # hide the framework's startup banner
 
-from pydantic_ai import Agent, DeferredToolRequests, ModelMessage, RunUsage, UsageLimitExceeded
+from pydantic_ai import ModelMessage, RunUsage, UsageLimitExceeded
 
-from .runner import CodingAgent, run_with_approvals
-from .tools import edit_file_tool, list_files_tool, read_file_tool, run_command_tool
+from .agents import main_agent
+from .runner import run_with_approvals
 from .workspace import Workspace
-
-MODEL = os.environ.get("MODEL", "anthropic:claude-haiku-5-5")
-
-# An Agent is only configuration: model, instructions and tools.
-# output_type allows DeferredToolRequests: the run stops there when a tool needs approval.
-agent: CodingAgent = Agent(
-    MODEL,
-    deps_type=Workspace,
-    output_type=[str, DeferredToolRequests],
-    retries=3,  # how many times a tool may raise ModelRetry before the run fails
-    tools=[read_file_tool, list_files_tool, edit_file_tool, run_command_tool],
-    instructions=(
-        "You are a coding assistant. Read the files you need, make changes with edit_file, "
-        "and run the tests with run_command to check your work. Answer briefly and precisely."
-    ),
-)
 
 
 async def chat() -> None:
@@ -43,9 +25,11 @@ async def chat() -> None:
         if not text.strip():
             continue
 
-        usage = RunUsage()  # this message's usage, checked against LIMITS
+        usage = RunUsage()  # this message's usage, shared with helpers, checked against LIMITS
         try:
-            result = await run_with_approvals(agent, text, deps=workspace, history=history, usage=usage)
+            result = await run_with_approvals(
+                main_agent, text, name="main", deps=workspace, history=history, usage=usage
+            )
         except UsageLimitExceeded as error:
             print(f"\033[33mStopped: {error}\033[0m")
             continue
@@ -53,7 +37,7 @@ async def chat() -> None:
             session_tokens += usage.total_tokens
 
         history = result.all_messages()
-        print(f"\033[33mClaude:\033[0m {result.output}")
+        print(f"\033[35m[main]\033[0m \033[33mClaude:\033[0m {result.output}")
         print(f"\033[90m(tokens: {usage.total_tokens:,} this message, {session_tokens:,} total)\033[0m")
 
 
