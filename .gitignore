@@ -1,0 +1,25 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Test caches
+.pytest_cache/
+
+# Secrets
+.env
+
+# Agent state created in the playground
+.agent-memory/
+.pydantic-ai-harness/
+
+# Facilitator guide with answers: never push
+WORKSHOP.md
+
+.DS_Store
