@@ -10,7 +10,7 @@ os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # hide the framework's star
 
 from pydantic_ai import Agent, AgentStreamEvent, FunctionToolCallEvent, ModelMessage, RunContext
 
-from .tools import read_file
+from .tools import list_files, read_file
 from .workspace import Workspace
 
 MODEL = os.environ.get("MODEL", "anthropic:claude-haiku-5-5")
@@ -20,7 +20,8 @@ MODEL = os.environ.get("MODEL", "anthropic:claude-haiku-5-5")
 agent = Agent(
     MODEL,
     deps_type=Workspace,
-    tools=[read_file],
+    retries=3,  # how many times a tool may raise ModelRetry before the run fails
+    tools=[read_file, list_files],
     instructions="You are a coding assistant. Answer briefly and precisely.",
 )
 
