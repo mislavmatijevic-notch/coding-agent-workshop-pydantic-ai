@@ -17,13 +17,23 @@ from pydantic_ai import (
     UsageLimitExceeded,
     UsageLimits,
 )
-from pydantic_ai.capabilities import LocalWorkspace
+from pydantic_ai.capabilities import HandleDeferredToolCalls, LocalWorkspace
 from pydantic_ai_harness.coder import Coder
+from pydantic_ai_harness.permissions import PermissionDecision, PermissionRequest, Permissions, approval_ask
 
 MODEL = os.environ.get("MODEL", "anthropic:claude-haiku-5-5")
 
 # Brakes per user message (delegated tasks included): at most 50 model calls and 1M tokens
 LIMITS = UsageLimits(request_limit=50, total_tokens_limit=1_000_000)
+
+
+async def approve(request: PermissionRequest) -> PermissionDecision:
+    """Asked by Permissions before a held call runs. Only y/yes counts as yes."""
+    try:
+        answer = input(f"\033[36mRun command: {request.subject}\033[0m [y/N] ")
+    except EOFError:
+        return PermissionDecision(approved=False)
+    return PermissionDecision(approved=answer.strip().lower() in ("y", "yes"))
 
 
 agent = Agent(
@@ -34,6 +44,10 @@ agent = Agent(
         # The coding agent: read_file, write_file, edit_file, list_files, grep, shell, delegate_task,
         # plus CLAUDE.md / AGENTS.md loading and context management
         Coder(),
+        # Ask before every shell command (the regex "." matches any command); file writes run
+        Permissions("auto", ask_commands=["."]),
+        # Ask the person inside the run, instead of stopping the run with DeferredToolRequests
+        HandleDeferredToolCalls(approval_ask(approve)),
     ],
 )
 
