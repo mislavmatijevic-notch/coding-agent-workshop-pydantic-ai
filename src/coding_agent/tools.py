@@ -1,10 +1,22 @@
+import asyncio
 import os
+import signal
 
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import ModelRetry, RunContext, Tool
 
 from .workspace import Workspace
 
 SKIP = {".git", ".venv", "__pycache__", ".pytest_cache"}
+MAX_OUTPUT_CHARS = 10_000
+COMMAND_TIMEOUT_SECONDS = 30
+
+
+def truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
+    """Keep the start and the end of a long text."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    return f"{text[:half]}\n\n... ({len(text) - limit} characters cut) ...\n\n{text[-half:]}"
 
 
 async def read_file(ctx: RunContext[Workspace], path: str) -> str:
@@ -91,3 +103,40 @@ async def edit_file(ctx: RunContext[Workspace], path: str, old_str: str, new_str
     file_path.write_text(updated)
     workspace.mark_read(file_path, updated)  # so Claude can edit again without re-reading
     return f"Edited {path}"
+
+
+async def run_command(ctx: RunContext[Workspace], command: str) -> str:
+    """Run a shell command in the workspace folder and return its exit code and output.
+
+    Use it to run tests, e.g. `uv run pytest`. The user is asked to approve every command.
+    Commands can't read input and are stopped after 30 seconds.
+
+    Args:
+        command: The shell command to run.
+    """
+    process = await asyncio.create_subprocess_shell(
+        command,
+        cwd=ctx.deps.root,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,  # errors go into the same output
+        start_new_session=True,  # own process group, so we can stop everything it started
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(process.communicate(), COMMAND_TIMEOUT_SECONDS)
+    except TimeoutError:
+        os.killpg(process.pid, signal.SIGKILL)
+        await process.wait()
+        return f"Stopped after {COMMAND_TIMEOUT_SECONDS} seconds (timed out)."
+
+    output = stdout.decode(errors="replace").strip()
+    code = process.returncode
+    status = f"Exit code: {code} ({'success' if code == 0 else 'failed'})"
+    return f"{status}\n\nOutput:\n{truncate(output) if output else '(no output)'}"
+
+
+# Ready-made Tool objects, so each agent can pick the ones it needs
+read_file_tool = Tool(read_file)
+list_files_tool = Tool(list_files)
+edit_file_tool = Tool(edit_file)
+run_command_tool = Tool(run_command, requires_approval=True)  # the run stops and asks the user first
